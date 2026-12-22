@@ -1,0 +1,31 @@
+{
+  "$schema": "https://recompa.app/schema/recompa.json",
+  "format": 1,
+  "kind": "port",
+  "name": "Cairn for Android",
+  "game": "Cairn",
+  "original_platform": "pc",
+  "type": "recomp",
+  "license": "MIT",
+  "description": "Native recompilation of Cairn, with an optional companion on the lower screen of the AYN Thor. Needs your own Steam copy, version 1.1.638, and builds the game on your device in about half an hour. Only tested on the AYN Thor Pro.",
+  "genres": ["adventure", "simulation"],
+  "dual_screen": true,
+  "asset_pattern": "(?i)^cairn-android-.*\\.apk$",
+  "assets": [
+    {
+      "id": "game",
+      "label": "Cairn folder from Steam (Windows, version 1.1.638, 12 GB)",
+      "accepted": [],
+      "manual": true,
+      "zip_ok": false,
+      "pc_files": {
+        "build": "windows",
+        "include": ["Cairn.exe", "GameAssembly.dll", "UnityPlayer.dll", "Cairn_Data/**"],
+        "required": ["GameAssembly.dll", "Cairn_Data"],
+        "as": "folder"
+      },
+      "delivery": { "mode": "shared_folder", "path": "Cairn" },
+      "instructions_md": "You need **Cairn for Windows from Steam, version 1.1.638**. Other versions are refused.\n\nTo copy it yourself: in Steam, right-click Cairn, choose **Manage > Browse local files**, and copy the whole `Cairn` folder to internal storage.\n\nThen open the launcher and follow **Setup**: allow file access, choose the folder (it is found by itself) and press **Start**. Keep the device plugged in; building takes about half an hour and needs 4.5 GB of free space. Keep the folder afterwards, the game reads its data from it."
+    }
+  ]
+}

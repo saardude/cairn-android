@@ -34,3 +34,6 @@ bash tools/recomp/build_game.sh <folder in work/> <game folder>
 ```
 
 This makes an app that holds game code and data. **Never share it**, and never commit anything from `work/`.
+
+## Releasing
+Every release needs `recompa.json` from the root of the repository beside the APK, under that exact name. The [Recompa](https://recompa.app/sdk/) catalog reads it. Sign every release with the same key.
