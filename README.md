@@ -10,9 +10,25 @@ An unofficial native Android port of [Cairn](https://store.steampowered.com/app/
 
 ## What works
 - The game with sound, controller and vibration, saving and loading. It has been played through the opening and the first climbs outside, not to the end
-- **Second screen** on the AYN Thor: condition, bag, route and camp on the lower screen. It can be turned off. [More about it](docs/SECOND_SCREEN.md)
+- **Second screen** on the AYN Thor: condition, bag, route and camp on the lower screen. It can be turned off
 - Settings for picture size, detail, frame rate limit and vibration
 - Automatic copies of your saves
+
+## The second screen
+On the AYN Thor, the lower screen shows what Aava carries while the upper one shows the mountain. It follows the game by itself, and you can tap it without losing the controller.
+
+<table>
+<tr>
+<td width="50%"><img src="docs/screen_climb.png" alt="Climb page of the second screen"><br><b>Climb</b>: health, food, water, warmth, fingers, weather and quick actions</td>
+<td width="50%"><img src="docs/screen_bag.png" alt="Bag page of the second screen"><br><b>Bag</b>: your backpack, with what you can do with each item</td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/screen_route.png" alt="Route page of the second screen"><br><b>Route</b>: the line you climbed so far</td>
+<td width="50%"><img src="docs/screen_camp.png" alt="Camp page of the second screen"><br><b>Camp</b>: everything you can do in a bivouac</td>
+</tr>
+</table>
+
+[What each page does](docs/SECOND_SCREEN.md). The pictures are from the port running on a Thor Pro.
 
 ## What you need
 - **Cairn for Windows from Steam, version 1.1.638.** Other versions are refused, because the port knows the game code by its addresses.
