@@ -1,0 +1,41 @@
+<img src="docs/icon.png" width="110" align="right" alt="">
+
+# Cairn for Android
+
+An unofficial native Android port of [Cairn](https://store.steampowered.com/app/1588550/), made for the AYN Thor. Recomp built by **[Saardude](https://github.com/saardude)**.
+
+**You need your own copy of the game.** The app contains no game files. It takes the Windows version you bought on Steam and turns it into one that runs on your handheld, on the handheld itself. There is no emulation of Windows or of a PC processor while you play.
+
+![The launcher](docs/launcher.png)
+
+## What works
+- The game with sound, controller and vibration, saving and loading. It has been played through the opening and the first climbs outside, not to the end
+- **Second screen** on the AYN Thor: condition, bag, route and camp on the lower screen. It can be turned off. [More about it](docs/SECOND_SCREEN.md)
+- Settings for picture size, detail, frame rate limit and vibration
+- Automatic copies of your saves
+
+## What you need
+- **Cairn for Windows from Steam, version 1.1.638.** Other versions are refused, because the port knows the game code by its addresses.
+- An Android 11 or newer handheld with a 64-bit ARM processor (ARMv8.4 or newer) and Vulkan. **Only the AYN Thor Pro (Snapdragon 8 Gen 2, 12 GB) has been tested.** Less memory may not be enough to build the game.
+- 12 GB for the game folder and 4.5 GB of free internal storage during setup.
+
+## Install
+1. Download the APK from [Releases](../../releases) and install it.
+2. Copy your `Cairn` folder from Steam to the handheld.
+3. Open the launcher and follow **Setup**. Building took 29 minutes on the Thor Pro.
+
+[The setup guide](docs/SETUP.md) has every step and what to do when something goes wrong.
+
+## Good to know
+- At 1280 x 720 on Low, expect about 32 to 36 fps in demanding places on the Thor Pro.
+- The first half minute after loading a save can stutter.
+- Saves stay on the device. There is no Steam Cloud.
+- Not tested yet: a game folder on an SD card, putting back a save from the launcher, stopping and resuming setup, changing settings from the launcher, and some actions on the second screen.
+
+## How it works
+The game's machine code is translated to C and compiled for ARM. Unity's own Android player, which the launcher gets from Unity, runs the result. [The technical guide](docs/HOW_IT_WORKS.md) explains it, and [this page](docs/BUILDING.md) tells how to build the launcher.
+
+## Legal
+Cairn is made by The Game Bakers. This project is not made, supported or approved by The Game Bakers, Unity or Audiokinetic. Please buy the game. Don't share what the launcher builds: it is made from the game.
+
+The source in this repository is under the [MIT licence](LICENSE). The app also contains Zig, LLVM/Clang, Python, Capstone, pefile, D8 and parts of the Android NDK, under [their own licences](licences).
