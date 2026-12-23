@@ -1,6 +1,6 @@
 <img src="docs/icon.png" width="110" align="right" alt="">
 
-# Cairn for Android
+# Cairn for Android (Native Recomp, with Dual Screen companion)
 
 An unofficial native Android port of [Cairn](https://store.steampowered.com/app/1588550/), made for the AYN Thor. Recomp built by **[Saardude](https://github.com/saardude)**.
 
