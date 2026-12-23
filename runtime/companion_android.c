@@ -99,7 +99,8 @@ static void loc_text(u64 key, char *o, int room) {              /* a Parametrize
 }
 
 /* ---------------------------------------------------------------- reading */
-enum { WANT = 1, WANT_BAG = 2, WANT_ROUTE = 4, WANT_CAMP = 8, WANT_CLEAN = 16 };
+enum { WANT = 1, WANT_BAG = 2, WANT_ROUTE = 4, WANT_CAMP = 8, WANT_CLEAN = 16, WANT_PICTURE = 32 };
+void picture_set(int level); int picture_text(char *to, int size);        /* picture.h */
 static u64 survival_k, fingers_k, cross_k, harness_k, item_k, data_k, action_k, switcher_k;
 
 static void read_vitals(u64 h) {
@@ -234,8 +235,9 @@ static void read_icon(void) {
 }
 
 /* ---------------------------------------------------------------- taps */
-enum { QUICK = 1, SORT, SHAKE, ITEM, CAMP };
+enum { QUICK = 1, SORT, SHAKE, ITEM, CAMP, PICTURE };
 static void act(int kind, int a, int b) {
+    if (kind == PICTURE) { picture_set(a); return; }
     u64 h = the(&hud); int done = 0;
     if (kind == QUICK) { u64 c = live(rd(rd(h, 0x30), 0x30)), k = named(&cross_k, "TheGameBakers.Cairn.UI", "CrossMenuUI"); if (c && k && a >= 1 && a <= 9 && as_b(CALL(k, 0x3d8ec90, c, &a))) { CALL(k, 0x3d8eab0, c, &a); done = 1; } }
     else if (kind == SORT || kind == SHAKE) { u64 u = bag_section(), f = the(&far); if (u && f && as_b(CALL(class_of(&far), 0x37661c0, f, NONE)) && !as_b(CALL(section_k, 0x3d4e450, u, NONE)) && rb(u, kind == SORT ? 0x168 : 0x169)) { if (kind == SORT) CALL(section_k, 0x3d51920, u, NONE); else CALL(section_k, 0x3d4ee80, u, NONE); done = 1; } }
@@ -255,7 +257,7 @@ void companion_tick(void) {
     if (icon.want > 0) read_icon();
     if (n < next) return; next = n + .12;
     int w = want, back = !shown; out = text[back]; used = 0; out[0] = 0;
-    u64 h = the(&hud); if (!live(rd(the(&pawns), 0x48)) || !rb(the(&items), 0xb9)) h = 0; say("game=%d\n", h != 0);       /* the title screen has a hud too, with nothing in it */
+    u64 h = the(&hud); if (!live(rd(the(&pawns), 0x48)) || !rb(the(&items), 0xb9)) h = 0; say("game=%d\n", h != 0); if (w & WANT_PICTURE) { char t[200]; picture_text(t, sizeof t); say("%s", t); }       /* the title screen has a hud too, with nothing in it */
     if (h) { read_where(); read_vitals(h); read_sky(); read_actions(h); read_rope(h); read_supplies(); read_camp(); if (w & WANT_BAG) read_bag(); if (w & WANT_ROUTE) read_path(); clean(h, (w & WANT_CLEAN) && (log > 1 || (!in_menu && !rb(the(&camp), 0x50)))); }
     int same = used == len[shown] && !memcmp(out, text[shown], used);
     if (!same) { pthread_mutex_lock(&lock); len[back] = used; shown = back; pthread_mutex_unlock(&lock); __atomic_fetch_add(&version, 1, __ATOMIC_SEQ_CST); futex_wake(&version, 1 << 30); }

@@ -28,7 +28,21 @@ The built game stays in the app's private folder. The 12 GB of data is read from
 ## Things that needed care
 - **Memory order.** x86 promises more about the order in which other threads see writes than ARM does. The translated code uses ARM's acquire and release instructions for ordinary memory accesses. These trap on some unaligned addresses, so the functions known to do that (`unaligned.txt`) are compiled in another way, and the rest is repaired in a signal handler.
 - **Garbage collection.** The collector looks for pointers on each thread's stack and in its registers, so the translated registers have to be somewhere it looks.
+- **What was missed.** Places that still trap are mended while the game runs: after some hundred traps the instruction is replaced by a jump to one that does not trap (`untrap.h`).
 - **Programs in an app.** Android lets an app start programs only from its library folder. That is why the compiler and Python are packed as `lib*.so`.
+
+## Making it faster
+`runtime/` changes some of what the game and the engine do:
+
+| File | What it does |
+|---|---|
+| `picture.h` | the three picture modes |
+| `walls.h` | climbable rock has its own detail distance, so savings on trees and props don't reach it |
+| `ahead_vk.h`, `holes.h` | draw the depth of the rock first, so what is hidden costs less |
+| `cheaper.h` | shorter ways for frequent calls; in Smooth+ some scripts that only show things run less often |
+| `faster.h` | the distance calculation of the ropes, four points at a time |
+| `wakes.h` | engine threads wait a moment before they sleep, and are not woken when they are awake |
+| `engine_fast.h` | one search of the engine, with a memory of the last result |
 
 ## Checking it
 - `run_difftest.sh` runs original functions and their translation with the same random input on a PC and compares registers and memory. `run_difftest_arm.sh` repeats it on the device.

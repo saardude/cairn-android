@@ -57,7 +57,7 @@ final class CompanionView extends View {
     }
     private void show(int p) {
         page = p;
-        owner.need(p == OFF ? 0 : Companion.WANT | (p == BAG ? Companion.BAG : 0) | (p == ROUTE ? Companion.ROUTE : 0) | (p == CAMP ? Companion.CAMP : 0) | (clean() ? Companion.CLEAN_TOP : 0));
+        owner.need(p == OFF ? 0 : Companion.WANT | (p == BAG ? Companion.BAG : 0) | (p == ROUTE ? Companion.ROUTE : 0) | (p == CAMP ? Companion.CAMP : 0) | (clean() ? Companion.CLEAN_TOP : 0) | (p == SETTINGS ? Companion.PICTURE : 0));
         invalidate();
     }
     private String str(String k) { return now.get(k); }
@@ -332,12 +332,18 @@ final class CompanionView extends View {
     }
 
     // ---- Settings
+    private static final String[] LEVELS = { "Original", "Smooth", "Smooth+" }, ABOUT = { "The game's own Low", "Sharp, less grass", "Recommended, all scenery" };
     private void settings() {
-        text("Second screen", 48, 96, 60, TEXT, true, 0); float w = W - 48;
-        toggle("quiet", new RectF(48, 132, w, 286), "Always show everything", quiet() ? "Off: full bars fade, fingers only when you ask, like the game" : "All bars and fingers stay in view", !quiet(), () -> owner.prefs.edit().putBoolean(Companion.QUIET, !quiet()).apply());
-        toggle("clean", new RectF(48, 306, w, 460), "Clean upper screen", clean() ? "Health bars and rope length are only down here" : "The game keeps its own bars as well", clean(), () -> { owner.prefs.edit().putBoolean(Companion.CLEAN, !clean()).apply(); show(SETTINGS); });
-        toggle("off", new RectF(48, 480, w, 634), "Second screen on", "Off leaves this screen black, with one button to turn it back on", true, () -> { owner.prefs.edit().putBoolean(Companion.ON, false).apply(); show(OFF); });
-        paragraph("Everything here also has its button on the controller. The game decides what is allowed: a greyed out button is something it would refuse too. Save, Throw away and Break camp need a long press.", 48, 668, W - 96, 38, MUTED, 6);
+        text("Settings", 48, 84, 56, TEXT, true, 0); float w = W - 48;
+        toggle("quiet", new RectF(48, 112, w, 244), "Always show everything", quiet() ? "Off: full bars fade, fingers only when you ask, like the game" : "All bars and fingers stay in view", !quiet(), () -> owner.prefs.edit().putBoolean(Companion.QUIET, !quiet()).apply());
+        toggle("clean", new RectF(48, 258, w, 390), "Clean upper screen", clean() ? "Health bars and rope length are only down here" : "The game keeps its own bars as well", clean(), () -> { owner.prefs.edit().putBoolean(Companion.CLEAN, !clean()).apply(); show(SETTINGS); });
+        toggle("off", new RectF(48, 404, w, 536), "Second screen on", "Off leaves this screen black, with one button to turn it back on", true, () -> { owner.prefs.edit().putBoolean(Companion.ON, false).apply(); show(OFF); });
+        int level = num("picture", 2); String fps = now.get("picture_fps");
+        text("Picture", 48, 602, 44, TEXT, true, 0);
+        if (fps != null) text(fps + " fps", w, 602, 36, SOFT, false, 2);
+        float gap = 16, each = (W - 96 - 2 * gap) / 3;
+        for (int i = 0; i < 3; i++) { final int l = i; float x = 48 + i * (each + gap); button("level" + i, new RectF(x, 624, x + each, 756), LEVELS[i], ABOUT[i], true, level == i, false, () -> { owner.prefs.edit().putInt(Companion.LEVEL, l).apply(); owner.act(Companion.PICTURE_LEVEL, l, 0); }); }
+        fit("Greyed out buttons are what the game would refuse too. Save, Throw away and Break camp need a long press.", 48, 818, 30, MUTED, false, 0, W - 96);
     }
     private void toggle(String id, RectF r, String label, String sub, boolean on, Runnable run) {
         box(r, down(id) ? 0xff3c534e : PANEL, EDGE); text(label, r.left + 32, r.centerY() - 6, 44, TEXT, true, 0); text(sub, r.left + 32, r.centerY() + 44, 34, SOFT, false, 0);

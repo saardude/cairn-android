@@ -14,7 +14,8 @@ import java.util.regex.*;
 
 /** Where everything is, the settings shared with the game, and the copies of the saved games. */
 final class Game {
-    static final String FOLDER = "folder", FPS = "fps", SIZE = "size", QUALITY = "quality";
+    static final String FOLDER = "folder", FPS = "fps", SIZE = "size", QUALITY = "quality", PICTURE = "picture", LOG = "performance_log";
+    static final int SMOOTH_PLUS = 2;                           // the picture mode of a player who chose none
     static SharedPreferences prefs(Context c) { return c.getSharedPreferences("cairn", Context.MODE_PRIVATE); }      // the second screen's settings are in here too (Companion.java)
     static File result(Context c) { return App.game(c); }
     static File kit(Context c) { return new File(c.getFilesDir(), "kit"); }
@@ -42,7 +43,15 @@ final class Game {
         try { try { Os.remove(link.getPath()); } catch (ErrnoException e) { /* there was none */ } Os.symlink(new File(folder(c), "Cairn_Data/StreamingAssets").getPath(), link.getPath()); }
         catch (ErrnoException e) { throw new IOException(e); }
         SharedPreferences p = prefs(c);
-        write(new File(external(c), "env.txt"), "CAIRN_STREAMING=" + link + "\nCAIRN_FPS=" + p.getInt(FPS, 60) + "\nCAIRN_SIZE=" + p.getString(SIZE, "1280x720") + "\nCAIRN_QUALITY=" + p.getInt(QUALITY, 0) + "\n" + asset(c, "extra_env.txt"));
+        write(new File(external(c), "env.txt"), "CAIRN_STREAMING=" + link + "\nCAIRN_FPS=" + p.getInt(FPS, 60) + "\nCAIRN_SIZE=" + p.getString(SIZE, "1280x720") + "\nCAIRN_QUALITY=" + p.getInt(QUALITY, 0) + "\nCAIRN_PICTURE=" + p.getInt(PICTURE, SMOOTH_PLUS) + "\nCAIRN_LOG=" + (p.getBoolean(LOG, false) ? 1 : 0) + "\n" + asset(c, "extra_env.txt"));
+    }
+
+    /** Copies what the game measured to where the player's own apps and a cable can reach it. */
+    static File report(Context c) throws IOException {
+        File to = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS), "Cairn log"); int n = 0;
+        if (!to.isDirectory() && !to.mkdirs()) throw new IOException("cannot make " + to);
+        for (String s : new String[] { "performance.txt", "log.txt" }) { File f = new File(external(c), s); if (f.isFile()) { Files.copy(f.toPath(), new File(to, s).toPath(), StandardCopyOption.REPLACE_EXISTING); n++; } }
+        if (n == 0) throw new IOException("There is nothing yet: play first."); return to;
     }
 
     // ---- the game's own settings file, once the game has made it: what is set here also shows in the game's menu, and the other way round

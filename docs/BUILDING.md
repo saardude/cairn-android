@@ -19,7 +19,7 @@ Then, with Python 3.12 or newer that has the packages `capstone` and `pefile`:
 
 ```
 python tools/recomp/make_tools.py work/device_tools
-bash tools/recomp/build_launcher.sh
+VERSION=0.2 bash tools/recomp/build_launcher.sh
 ```
 
 The result is `work/conv/launcher.apk`. Make a signing key with `keytool` first and pass it as `KEYSTORE` and `KEYPASS`. `DEBUG=1` makes an app whose files `adb` can look at.
@@ -36,4 +36,4 @@ bash tools/recomp/build_game.sh <folder in work/> <game folder>
 This makes an app that holds game code and data. **Never share it**, and never commit anything from `work/`.
 
 ## Releasing
-Every release needs `recompa.json` from the root of the repository beside the APK, under that exact name. The [Recompa](https://recompa.app/sdk/) catalog reads it. Sign every release with the same key.
+Every release needs `recompa.json` from the root of the repository beside the APK, under that exact name. The [Recompa](https://recompa.app/sdk/) catalog reads it. It takes the latest release, so don't mark one as a pre-release if players should get it. Name the APK `cairn-android-<version>.apk`, raise `versionCode` in `android/launcher/AndroidManifest.xml`, and add the version to `CHANGELOG.md`. Sign every release with the same key.

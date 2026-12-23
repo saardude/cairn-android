@@ -260,7 +260,7 @@ W(ResumeThread) {
 W(GetThreadContext) { thr *t = thread_of(A(0)); u8 *x = P(1); if (!t) FAIL(E_HANDLE, 0); memset(x + 0x78, 0, 0x88); *(u64 *)(x + 0x98) = t->sp; *(u64 *)(x + 0xf8) = (u64)IMG + 0x1000; RET(1); }
 W(DuplicateHandle) { u64 h = A(1); if (h == SELF) h = (u64)me; if (h != PROC) { if (!h) FAIL(E_HANDLE, 0); __atomic_fetch_add(&((obj *)h)->refs, 1, __ATOMIC_SEQ_CST); } *(u64 *)P(3) = h; RET(1); }
 W(SetThreadPriority) {                                          /* raised threads (sound) get Android's audio priority, others stay as they are */
-    thr *t = thread_of(A(0)); if (t && (int)A32(1) > 0) setpriority(PRIO_PROCESS, t->tid, A32(1) >= 15 ? -19 : (int)A32(1) >= 2 ? -16 : -4); RET(1); }
+    thr *t = thread_of(A(0)); if (t && (int)A32(1) > 0) setpriority(PRIO_PROCESS, t->tid, A32(1) >= 15 ? -19 : -16); RET(1); }
 W(GetProcessAffinityMask) { *(u64 *)P(1) = *(u64 *)P(2) = (1ull << sysconf(_SC_NPROCESSORS_CONF)) - 1; RET(1); } W(SetThreadAffinityMask) { RET((1ull << sysconf(_SC_NPROCESSORS_CONF)) - 1); } W(SetThreadErrorMode) { if (P(1)) *(u32 *)P(1) = 0; RET(1); }
 W(SetThreadDescription) { char b[64]; thr *t = thread_of(A(0)); int n = to8(P(1), wlen(P(1)), b, 63); if (n < 0) n = 0; b[n < 15 ? n : 15] = 0; if (t == me) pthread_setname_np(pthread_self(), b); RET(0); }
 W(GetThreadDescription) { u16 *p = heap_new(2, 1); *(u64 *)P(1) = (u64)p; RET(0); }
@@ -453,7 +453,7 @@ W(GetLongPathNameW) { int n = wlen(P(0)); if (n >= (int)A32(2)) RET(n + 1); memm
 W(GetCurrentDirectoryW) { RET(guest_path(game_dir, P(1), A32(0))); }
 W(GetTempPathW) { char b[600]; snprintf(b, sizeof b, "%s/tmp/", game_dir); mkdir(b, 0770); RET(guest_path(b, P(1), A32(0))); }
 ALWAYS(GetLogicalDrives, 4)
-static u32 folder(u16 *d) { char b[600]; snprintf(b, sizeof b, "%s/user", game_dir); mkdir(b, 0770); return guest_path(b, d, 260) < 260 ? 0 : 0x80004005; }
+static u32 folder(u16 *d) { char b[600]; const char *e = getenv("CAIRN_USER"); snprintf(b, sizeof b, "%s/%s", game_dir, e ? e : "user"); mkdir(b, 0770); return guest_path(b, d, 260) < 260 ? 0 : 0x80004005; }
 W(SHGetFolderPathW) { RET(folder(P(4))); } W(SHGetKnownFolderPath) { u16 *p = heap_new(520, 1); *(u64 *)P(3) = (u64)p; RET(folder(p)); }
 W(CreateFileMappingW) { file *f = file_of(A(0)); if (!f) FAIL(E_HANDLE, 0); struct stat s; fstat(f->fd, &s); u64 want = A(3) << 32 | A32(4); if (!want && !s.st_size) FAIL(1006, 0); if (want > (u64)s.st_size && f->writable) ftruncate64(f->fd, want); file *m = calloc(1, sizeof *m); m->h.type = H_MAP; m->h.refs = 1; m->fd = dup(f->fd); m->writable = f->writable; RET(m); }
 W(MapViewOfFile) {

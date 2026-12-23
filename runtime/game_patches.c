@@ -1,4 +1,5 @@
 /* Changes to Cairn's own code (version 1.1.638). genimage.py's PATCHED lists the functions; orig_f_* is the game's version. */
+#define _GNU_SOURCE                                          /* sched_setaffinity, for picture.h */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -71,13 +72,11 @@ static void convert_events(event_buffer *b) {
 }
 /* NativeInputSystem.NotifyUpdate(updateType, eventBuffer) */
 void orig_f_4b5b670(cpu *restrict c);
-#ifdef RT_SWEEP                     /* the graphics test: only in builds made for measuring */
-#include "quality_sweep.h"
-#else
-static void quality_sweep(void) {}
-#endif
+volatile int host_seldom; volatile unsigned host_frame;         /* used by cheaper.h */
+#include "picture.h"
+#include "faster.h"
 __attribute__((weak)) void companion_tick(void) {}               /* companion_android.c: the second screen */
-void f_4b5b670(cpu *restrict c) { int kind = c->r[1]; convert_events((void *)c->r[2]); orig_f_4b5b670(c); if (kind == 1) { quality_sweep(); companion_tick(); } }      /* 1: once per frame */
+void f_4b5b670(cpu *restrict c) { int kind = c->r[1]; convert_events((void *)c->r[2]); orig_f_4b5b670(c); if (kind == 1) { host_frame++; faster_tick(); picture_tick(); companion_tick(); } }      /* 1: once per frame */
 
 /* NativeInputSystem.NotifyDeviceDiscovered(deviceId, deviceDescriptor): the string was made for this call, so it is changed in place */
 void orig_f_4b5b710(cpu *restrict c);
@@ -99,7 +98,7 @@ void f_4b5b710(cpu *restrict c) {
 /* AK::SpatialAudio::Init(settings) and AK::SoundEngine::Init(settings, platform settings), in the sound library. The game traces 80 rays for echoes
  * (the library's default is 35), again for every 10 cm walked (default 25) and all in one go: up to 12 ms of the 21 the sound has, so it ran dry
  * while walking. Now the library's defaults, spread over 4 rounds. A round makes 1024 frames instead of 512, so what is done once per round (echoes, events) runs half
- * as often, and 4 of them are ready (85 ms instead of 43).
+ * as often, and 4 of them are ready (85 ms instead of 43). There is room for 2 more, used only after the sound ran dry (sound_android.c).
  * CAIRN_ECHO="<rays> <metres> <spread> <rounds ready> <frames per round> <corners a sound bends round>" tries other values; "80 0.1 1 4 512 4" is the game's own. Weak: absent from builds without sound. */
 static struct { int rays; float metres; int spread, rounds, samples, bends; } echo = { 35, 0.25f, 4, 4, 1024, 2 };
 static void echo_values(void) { const char *e = getenv("CAIRN_ECHO"); if (e) sscanf(e, "%d %f %d %d %d %d", &echo.rays, &echo.metres, &echo.spread, &echo.rounds, &echo.samples, &echo.bends); }
@@ -110,10 +109,11 @@ void f_7437440(cpu *restrict c) {
     s->rays = echo.rays; s->metres = echo.metres; s->spread = echo.spread; s->diffractions = echo.bends; orig_f_7437440(c);
 }
 __attribute__((weak)) void orig_f_74be240(cpu *restrict c);
-__attribute__((weak)) void sound_share_work(uint8_t *jobs);
+__attribute__((weak)) void sound_share_work(uint8_t *jobs); __attribute__((weak)) void sound_reserve(int rounds, int frames);
 void f_74be240(cpu *restrict c) {
     uint8_t *p = (void *)c->r[2]; echo_values();
-    if (p) { fprintf(stderr, "sound: %u rounds ready, now %d\n", *(uint16_t *)(p + 0x30), echo.rounds); *(uint16_t *)(p + 0x30) = echo.rounds; }
+    int more = sound_reserve && !getenv("CAIRN_ECHO") ? 2 : 0; if (more) sound_reserve(more, echo.samples);
+    if (p) { fprintf(stderr, "sound: %u rounds ready, now %d and %d if needed\n", *(uint16_t *)(p + 0x30), echo.rounds, more); *(uint16_t *)(p + 0x30) = echo.rounds + more; }
     if (c->r[1]) { uint32_t *frames = (uint32_t *)(c->r[1] + 0x18); fprintf(stderr, "sound: %u frames a round, now %d\n", *frames, echo.samples); *frames = echo.samples; }
     if (c->r[1] && sound_share_work) sound_share_work((uint8_t *)c->r[1] + 0x38);
     orig_f_74be240(c);

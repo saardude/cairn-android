@@ -23,9 +23,9 @@ import java.util.concurrent.ConcurrentLinkedQueue;
  * running game. The window never takes the focus, so the controller stays with the game. Without a second screen nothing here does anything.
  */
 final class Companion implements DisplayManager.DisplayListener {
-    static final String PREFS = "cairn", ON = "second_screen", QUIET = "second_screen_quiet", CLEAN = "second_screen_clean";
-    static final int WANT = 1, BAG = 2, ROUTE = 4, CAMP = 8, CLEAN_TOP = 16;   // as in companion_android.c
-    static final int QUICK = 1, SORT = 2, SHAKE = 3, ITEM = 4, CAMP_ACTION = 5;
+    static final String PREFS = "cairn", ON = "second_screen", QUIET = "second_screen_quiet", CLEAN = "second_screen_clean", LEVEL = "picture";
+    static final int WANT = 1, BAG = 2, ROUTE = 4, CAMP = 8, CLEAN_TOP = 16, PICTURE = 32;   // as in companion_android.c
+    static final int QUICK = 1, SORT = 2, SHAKE = 3, ITEM = 4, CAMP_ACTION = 5, PICTURE_LEVEL = 6;
 
     private static native byte[] read(int flags, int ms);
     private static native void tap(int kind, int a, int b);

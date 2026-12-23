@@ -13,6 +13,7 @@ Behind **...** at the right of the tabs:
 - **Always show everything**, or only when the game would show it
 - **Clean upper screen**: hides the bars that the lower screen already shows
 - **Off**
+- **Picture**: Original, Smooth or Smooth+, while you play
 
 It shows nothing the game would not tell you, and every action keeps its button on the controller. On the wall it is there for glancing.
 

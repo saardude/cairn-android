@@ -11,6 +11,7 @@
 #include <unistd.h>
 #include "host_android.h"
 #include "tso_fixup.h"
+#include "untrap.h"
 #include "bridge.h"
 #include <setjmp.h>
 
@@ -74,7 +75,8 @@ void rt_cpuid(cpu *c) {
     uint32_t leaf = (uint32_t)c->r[0], sub = (uint32_t)c->r[1], a = 0, b = 0, x = 0, d = 0;
     if (leaf == 0) a = 7, b = 0x756e6547, d = 0x49656e69, x = 0x6c65746e;
     if (leaf == 1) a = 0x906ed, b = 0x00080800, x = 1 | 1 << 9 | 1 << 13 | 1 << 19 | 1 << 23, d = 1 | 1 << 4 | 1 << 8 | 1 << 15 | 1 << 19 | 1 << 23 | 1 << 24 | 1 << 25 | 1 << 26;
-    if (leaf == 7 && !sub) b = 1 << 9;
+    /* leaf 7 stays empty: with "fast rep movsb" (b, bit 9) the C runtime copies everything above 2 KB with that instruction, which is one ordered
+     * store per byte here. Without it the same function copies 16 bytes at a time. */
     if (leaf == 0x80000000) a = 0x80000001;
     if (leaf == 0x80000001) x = 1, d = 1 << 11 | 1 << 20 | 1 << 29;
     c->r[0] = a; c->r[3] = b; c->r[1] = x; c->r[2] = d;
@@ -120,6 +122,7 @@ static void top(const char *what, spot *t, uint64_t base) {
     for (int k = 0; k < 8; k++) { int b = 0; for (int i = 1; i < 4096; i++) if (t[i].n > t[b].n) b = i; if (!t[b].n) break; fprintf(stderr, " %u at %llx", t[b].n, (unsigned long long)(t[b].key - base)); t[b].n = 0; }
     fprintf(stderr, "\n"); for (int i = 0; i < 4096; i++) t[i].n = 0;
 }
+unsigned long host_fixups(void) { return tso_fixups; }
 static void *perf_thread(void *x) {
     for (unsigned long r = 0, f = 0, n = 0;; r = n_redirect, f = tso_fixups, n = n_native) {
         sleep(5); fprintf(stderr, "perf, per second: %lu engine calls by signal, %lu unaligned accesses, %lu calls to the engine\n", (n_redirect - r) / 5, (tso_fixups - f) / 5, (n_native - n) / 5);
@@ -131,12 +134,15 @@ static void *perf_thread(void *x) {
 void perf_start(void) { pthread_t t; if (getenv("PERF")) { perf = 1; fprintf(stderr, "perf: rt_dispatch at %p\n", rt_dispatch); pthread_create(&t, 0, perf_thread, 0); } }
 static void on_fault(int s, siginfo_t *i, void *u) {
     if (perf && s == SIGBUS && i->si_code == BUS_ADRALN) count(fixups, ((ucontext_t *)u)->uc_mcontext.pc);
+    uint64_t from = ((ucontext_t *)u)->uc_mcontext.pc;
     if (s == SIGBUS && i->si_code == BUS_ADRALN && tso_fixup(u)) {
+        untrap_count(from);
 #ifdef RT_TRACE
         uint32_t f = rt_ring[(uint8_t)(rt_ringpos - 1)]; __atomic_fetch_add(&fix_count[f * 2654435761u >> 20], 1, __ATOMIC_RELAXED); fix_who[f * 2654435761u >> 20] = f;
 #endif
         return;
     }
+    if (s == SIGBUS && i->si_code == BUS_ADRALN && untrap_done(from)) return;
     ucontext_t *x = u;
     if (s == SIGSEGV && x->uc_mcontext.pc - (uint64_t)IMG < img_size) {     /* the engine called a guest function: not executable, so it lands here */
         if (perf) { __atomic_fetch_add(&n_redirect, 1, __ATOMIC_RELAXED); count(redirects, x->uc_mcontext.pc); }
@@ -186,8 +192,9 @@ uint64_t module_find(uint64_t handle, const char *name) {       /* 0: not one of
     for (int m = 0; m < nmodules; m++) if (handle == (uint64_t)IMG + modules[m]->shift) for (const guest_export *e = modules[m]->exports; e->name; e++) if (!strcmp(e->name, name)) return (uint64_t)IMG + e->rva;
     return 0;
 }
+#define OWNER(c) (*(thr **)((c) + 1))                           /* the same as <me>, right behind the registers: a thread variable costs a call in a library */
 static void setup(thr *t, cpu *c, uint8_t *stack) {
-    memset(c, 0, sizeof *c);
+    memset(c, 0, sizeof *c); OWNER(c) = t;
     uint64_t *teb = calloc(1, 0x2000), *slots = calloc(64, 8);
     slots[0] = (uint64_t)tls_block(&guest);                     /* the game's TLS index is 0, the other DLLs follow */
     for (int m = 0; m < nmodules; m++) slots[m + 1] = (uint64_t)tls_block(&modules[m]->info);
@@ -218,12 +225,12 @@ cpu *rt_current(void) {                                         /* also called o
     static pthread_once_t once = PTHREAD_ONCE_INIT; pthread_once(&once, make_leave_key); pthread_setspecific(leave_key, t);
     sigset_t s; sigemptyset(&s); sigaddset(&s, SIG_STOP_THREAD); sigaddset(&s, SIGBUS); pthread_sigmask(SIG_UNBLOCK, &s, 0);
     uint8_t *stack = mmap(0, GUEST_STACK, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0); t->lo = (uint64_t)stack;
-    setup(t, aligned_alloc(64, sizeof(cpu) + 63 & ~63ull), stack); announce(2);
+    setup(t, aligned_alloc(64, sizeof(cpu) + 64 + 63 & ~63ull), stack); announce(2);
     return t->c;
 }
 typedef struct { thr *t; uint64_t (*host)(void *); void *arg; } launch;
 static __attribute__((noinline)) void run_on_own_stack(launch *l) {
-    struct { _Alignas(64) uint8_t stack[GUEST_STACK]; cpu c; } area; thr *t = l->t;
+    struct { _Alignas(64) uint8_t stack[GUEST_STACK]; cpu c; thr *owner[2]; } area; thr *t = l->t;
     __asm__ volatile("" : : "r"(&area) : "memory");
     pthread_attr_t a; void *lo; size_t n; pthread_getattr_np(pthread_self(), &a); pthread_attr_getstack(&a, &lo, &n); pthread_attr_destroy(&a);
     t->lo = (uint64_t)lo + 65536;
@@ -270,10 +277,18 @@ static void index_functions(void) {
     for (int m = 0; m < nmodules; m++) for (k = 0; k < modules[m]->nfns; k++) if (!(modules[m]->fns[k].rva & 15)) t[modules[m]->fns[k].rva >> 4] = (int32_t)((int64_t)modules[m]->fns[k].fn - (int64_t)rt_dispatch);
     fn_at = t;
 }
-void rt_dispatch(cpu *c, uint64_t target) {
+void (*host_replace(uint32_t rva, void (*fn)(cpu *)))(cpu *) {  /* everyone who calls the function through a pointer gets <fn> from now on; returns the game's version */
+    if (!fn_at || rva >= img_size || rva & 15 || !fn_at[rva >> 4]) return 0; int32_t was = fn_at[rva >> 4]; __atomic_store_n(&fn_at[rva >> 4], (int32_t)((int64_t)fn - (int64_t)rt_dispatch), __ATOMIC_RELEASE); return (void (*)(cpu *))((int64_t)rt_dispatch + was);
+}
+static __attribute__((noinline)) void dispatch_rest(cpu *c, uint64_t target);
+void rt_dispatch(cpu *c, uint64_t target) {                     /* nearly always a jump straight to the function, with nothing saved on the way */
+    uint64_t rva = target - (uint64_t)IMG;
+    if (__builtin_expect(rva < img_size && !(rva & 15), 1)) { int32_t d = fn_at[rva >> 4]; if (__builtin_expect(d != 0, 1)) { ((void (*)(cpu *))((int64_t)rt_dispatch + d))(c); return; } }
+    dispatch_rest(c, target);
+}
+static void dispatch_rest(cpu *c, uint64_t target) {
     uint64_t rva = target - (uint64_t)IMG;
     if (rva < img_size) {
-        int32_t d = rva & 15 ? 0 : fn_at[rva >> 4]; if (d) { ((void (*)(cpu *))((int64_t)rt_dispatch + d))(c); return; }
         uint32_t lo = page_first[rva >> 12], hi = page_first[(rva >> 12) + 1];
         while (lo < hi) { uint32_t m = (lo + hi) / 2; if (guest_fns[m].rva < rva) lo = m + 1; else hi = m; }
         if (lo < guest_nfns && guest_fns[lo].rva == rva) { guest_fns[lo].fn(c); return; }
@@ -281,12 +296,12 @@ void rt_dispatch(cpu *c, uint64_t target) {
         die(c, "indirect call to an unknown function", rva);
     }
     if (target < 65536) die(c, "call to address", target);
-    thr *t = me; uint64_t before = t->native_rsp, rsp = t->native_rsp = c->r[4];
+    thr *t = OWNER(c); uint64_t before = t->native_rsp, rsp = t->native_rsp = c->r[4];
     if (target >= SHIM_BASE && target < NATIVE_BASE) { if (target < PLUGIN_BASE) shim_call(c, target); else plugin_call(c, target); } else { if (perf) __atomic_fetch_add(&n_native, 1, __ATOMIC_RELAXED); native_call(c, target); }
     t->native_rsp = before; c->r[4] = rsp + 8;
 }
 static void enter_guest(cpu *c, uint64_t target, const uint64_t *more) {
-    thr *t = me; uint64_t rsp = c->r[4], caller = t->native_rsp; struct rt_bridge b, *before = c->bridges;
+    thr *t = OWNER(c); uint64_t rsp = c->r[4], caller = t->native_rsp; struct rt_bridge b, *before = c->bridges;
     c->r[4] = ((rsp - 256) & ~15ull) - 32 - 16 * 8; memset((void *)(c->r[4] + 32), 0, 16 * 8); if (more) memcpy((void *)(c->r[4] + 32), more, 32);
     if (caller) { b.rsp = c->r[4]; b.next = 0; b.prev = before; b.caller_rsp = caller; c->bridges = &b; push64(c, RT_BRIDGE_PC); }      /* exceptions pass through the native code in between */
     else push64(c, 0);

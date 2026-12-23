@@ -10,6 +10,7 @@
 #include <unistd.h>
 #include "host_android.h"
 #include "bridge.h"
+#include "engine_fast.h"
 #define EXPORT __attribute__((visibility("default")))
 int host_start(const char *image);                              /* host_android.c */
 
@@ -24,6 +25,12 @@ static int my_pthread_create(pthread_t *t, const pthread_attr_t *a, void *(*f)(v
     pthread_attr_getstacksize(&b, &n); if (n < 16 << 20) pthread_attr_setstacksize(&b, 16 << 20);
     return pthread_create(t, &b, f, x);
 }
+/* The engine's search for a shader value, answered by find_property() or by the engine itself (see engine_fast.h) */
+static int engine_has_slot;
+#include "ahead_vk.h"
+#include "wakes.h"
+void engine_lookup(int ours) { if (engine_has_slot) __atomic_store_n((void **)(engine_base + ENGINE_SLOT), ours ? (void *)find_property : 0, __ATOMIC_RELEASE); }
+void (*engine_filtering)(int least, int most);                  /* Texture.SetGlobalAnisotropicFilteringLimits */
 static int patch(struct dl_phdr_info *i, size_t n, void *x) {
     if (!i->dlpi_name || !strstr(i->dlpi_name, "libunity.so")) return 0;
     const ElfW(Rela) *r = 0; size_t rn = 0; const ElfW(Sym) *sym = 0; const char *str = 0; int done = 0;
@@ -33,13 +40,14 @@ static int patch(struct dl_phdr_info *i, size_t n, void *x) {
             if (d->d_tag == DT_SYMTAB) sym = (void *)(i->dlpi_addr + d->d_un.d_ptr); if (d->d_tag == DT_STRTAB) str = (void *)(i->dlpi_addr + d->d_un.d_ptr);
         }
     for (size_t k = 0; k < rn; k++) {
-        const char *s = str + sym[ELF64_R_SYM(r[k].r_info)].st_name; void *to = !strcmp(s, "sigaction") ? (void *)my_sigaction : !strcmp(s, "pthread_create") ? (void *)my_pthread_create : 0;
+        const char *s = str + sym[ELF64_R_SYM(r[k].r_info)].st_name; void *to = !strcmp(s, "sigaction") ? (void *)my_sigaction : !strcmp(s, "pthread_create") ? (void *)my_pthread_create : !strcmp(s, "dlsym") && !(getenv("CAIRN_AHEAD") && !atoi(getenv("CAIRN_AHEAD"))) ? (void *)ah_dlsym : !strcmp(s, "syscall") && !(getenv("CAIRN_WAKE") && !atoi(getenv("CAIRN_WAKE"))) ? (void *)wake_syscall : 0;
         if (!to) continue;
         void **at = (void **)(i->dlpi_addr + r[k].r_offset); uintptr_t p = (uintptr_t)at & ~(uintptr_t)(getpagesize() - 1);
         mprotect((void *)p, getpagesize(), PROT_READ | PROT_WRITE); *at = to; done++;
     }
     for (int k = 0; k < i->dlpi_phnum; k++) if (i->dlpi_phdr[k].p_type == PT_LOAD && i->dlpi_phdr[k].p_flags & PF_X) { engine_base = i->dlpi_addr; engine_lo = engine_base + i->dlpi_phdr[k].p_vaddr; engine_hi = engine_lo + i->dlpi_phdr[k].p_memsz; }
-    fprintf(stderr, "engine at %lx, %d system functions replaced\n", (long)i->dlpi_addr, done);
+    engine_has_slot = engine_base && *(const int *)(engine_base + ENGINE_FIND) == ENGINE_FIND_WORD; engine_lookup(!getenv("CAIRN_ENGINE_LOOKUP") || atoi(getenv("CAIRN_ENGINE_LOOKUP")));
+    fprintf(stderr, "engine at %lx, %d system functions replaced, own search for shader values: %s\n", (long)i->dlpi_addr, done, !engine_has_slot ? "no place for it" : *(void **)(engine_base + ENGINE_SLOT) ? "on" : "off");
     return 1;
 }
 static char folder[400];
@@ -60,7 +68,7 @@ static void start(void) {
 }
 static void *guest_fn_of(uint64_t a) { void *n = native_pointer(a); return n ? n : (void *)a; }
 static uint64_t enter(const char *name, uint32_t rva, uint64_t a, uint64_t b, uint64_t d, uint64_t e, uint64_t f, uint64_t g, uint64_t h, uint64_t i) {
-    static pthread_once_t once = PTHREAD_ONCE_INIT; pthread_once(&once, start);
+    static pthread_once_t once = PTHREAD_ONCE_INIT; static int ready; if (!__atomic_load_n(&ready, __ATOMIC_ACQUIRE)) { pthread_once(&once, start); __atomic_store_n(&ready, 1, __ATOMIC_RELEASE); }
     if (verbose) fprintf(stderr, "%s(%llx, %llx, %llx, %llx)\n", name, (long long)a, (long long)b, (long long)d, (long long)e);
     uint64_t x[8] = { a, b, d, e, f, g, h, i };
     return call_guest8((uint64_t)IMG + rva, x);
@@ -94,11 +102,13 @@ static void *instead(const char *name, void *fn) {
     if (IS("UnityEngine.Application::get_streamingAssetsPath_Injected")) { engine_streaming_path = fn; return streaming_path; }
     if (IS("UnityEngineInternal.Input.NativeInputSystem::IOCTL")) { engine_ioctl = fn; return device_command; }
     if (IS("UnityEngine.Screen::get_resolutions_Injected")) return screen_modes;
+    if (IS("UnityEngine.Texture::SetGlobalAnisotropicFilteringLimits")) { engine_filtering = fn; return fn; }
     if (IS("UnityEngine.Application::set_targetFrameRate")) { engine_frame_rate = fn; return frame_rate; }
     if (IS("UnityEngine.Screen::get_currentResolution_Injected")) { engine_screen_mode = fn; return screen_mode; }
     return fn;
 }
-#define PLAIN(n, rva) EXPORT uint64_t n(uint64_t a, uint64_t b, uint64_t d, uint64_t e, uint64_t f, uint64_t g, uint64_t h, uint64_t i) { return enter(#n, rva, a, b, d, e, f, g, h, i); }
+#include "cheaper.h"
+#define PLAIN(n, rva) EXPORT uint64_t n(uint64_t a, uint64_t b, uint64_t d, uint64_t e, uint64_t f, uint64_t g, uint64_t h, uint64_t i) { uint64_t r; if (quick(rva, a, b, d, &r)) return r; return enter(#n, rva, a, b, d, e, f, g, h, i); }
 #define ADD_ICALL(n, rva) EXPORT void n(const char *name, void *fn) { enter(#n, rva, (uint64_t)name, native_register(name, instead(name, fn)), 0, 0, 0, 0, 0, 0); }
 #define RESOLVE_ICALL(n, rva) EXPORT void *n(const char *name) { return guest_fn_of(enter(#n, rva, (uint64_t)name, 0, 0, 0, 0, 0, 0, 0)); }
 #define BY_HAND(n, rva) enum { n##_rva = rva };
@@ -107,8 +117,12 @@ static void *instead(const char *name, void *fn) {
 /* The engine would answer with 8-bit text to a question asked in 16-bit text. Plugins are found in win32_android.c instead. */
 EXPORT void il2cpp_set_find_plugin_callback(void *f) { (void)f; }
 /* The Android engine looks for a few C# methods that a Windows build of the game does not contain (phone audio, for one). They do nothing. */
-EXPORT uint32_t il2cpp_method_get_param_count(uint64_t m) { return m ? enter("il2cpp_method_get_param_count", il2cpp_method_get_param_count_rva, m, 0, 0, 0, 0, 0, 0, 0) : 0; }
+EXPORT uint32_t il2cpp_method_get_param_count(uint64_t m) { return m ? il2cpp_method_get_param_count_rva == 0x677460 ? *(uint8_t *)(m + 0x52) : enter("il2cpp_method_get_param_count", il2cpp_method_get_param_count_rva, m, 0, 0, 0, 0, 0, 0, 0) : 0; }
 EXPORT uint64_t il2cpp_runtime_invoke(uint64_t m, uint64_t self, uint64_t args, uint64_t *exc) {
+    if (m && *(uint64_t *)m - (uint64_t)IMG == 0x4ac4100) { extern void walls_loaded(void); walls_loaded(); }      /* SceneManager.Internal_SceneLoaded */
+    if (m) { uint64_t at = *(uint64_t *)m - (uint64_t)IMG; if (at == 0x338a420) ahead_pause(1); else if (at == 0x338a970) ahead_pause(0);      /* BivouacIndoorClipVolume.OnEnable, OnDisable: ahead_vk.h */
+        else if (at == 0x4a918e0 && args && *(uint64_t *)args) { const char *k = *(const char **)(*(uint64_t *)*(uint64_t *)args + 0x10); if (k && k[0] == '<' && !strncmp(k, "<FadeRenderers_CR>", 18)) ahead_fading(); } }     /* a coroutine that fades a part of the world */
+    if (m && skip_now(m, self)) { if (exc) *exc = 0; return 0; }
     if (m) return enter("il2cpp_runtime_invoke", il2cpp_runtime_invoke_rva, m, self, args, (uint64_t)exc, 0, 0, 0, 0);
     static int told; if (!told++) fprintf(stderr, "note: the engine called a C# method this game does not have\n");
     static uint64_t zeros[16]; if (exc) *exc = 0; return (uint64_t)zeros;     /* unboxed as false or 0 */

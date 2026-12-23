@@ -7,6 +7,7 @@
 #include <sys/random.h>
 #include <sys/resource.h>
 #include <semaphore.h>
+#include <time.h>
 #include "shims.h"
 enum { RATE = 48000, CHANNELS = 2, PERIOD = RATE / 100, FRAME = 4 * CHANNELS };
 enum { S_OK_ = 0, NOT_IMPL = 0x80004001, NO_INTERFACE = 0x80004002, NOT_INIT = 0x88890001, UNSUPPORTED = 0x88890008, TOO_LARGE = 0x88890006, ELEMENT_NOT_FOUND = 0x80070490, NO_DEVICE = 0x88890004 };
@@ -23,16 +24,38 @@ typedef struct {
     AAudioStream *stream; void *event; u8 *ring, *scratch; u32 frames, asked, since; int refs, running;
     u64 written, played;                                        /* frames, ever growing */
     unsigned long dry; pthread_mutex_t lock;
+    float tail[CHANNELS]; u32 rise;                             /* the last sample played, and how far the sound has come back after a gap */
+    int32_t late, room;                                         /* times Android itself was late, and the buffer it has because of that */
+    u32 held; unsigned long dry_seen; double calm;              /* part of the ring kept empty as long as the sound does not run dry */
 } client;
+/* The ring is larger than what is normally filled: more in reserve is a longer delay. After running dry the library may fill one more round, until it has
+ * been quiet for a while. */
+static u32 spare, spare_step = 1024; void sound_reserve(int rounds, int frames) { spare = rounds * frames; spare_step = frames; }
+static double clock_s(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec / 1e9; }
+static u32 least = ~0u; static unsigned long all_dry, all_late; static client *newest;
+
 static u64 *enumerator, *collection, *device, *properties;      /* objects without state: each is just its table pointer */
 static u64 *client_table, *render_table;
 
 /* ---------------------------------------------------------------- AAudio */
 static float loudest; static unsigned long calls;
+/* A gap is a click on both sides if the sound just stops: let it die away within 5 ms and come back within 4 */
+enum { RISE = RATE / 250 };
+static void soften(client *k, float *out, u32 m, u32 n) {
+    for (u32 i = 0; i < m && k->rise < RISE; i++, k->rise++) for (int j = 0; j < CHANNELS; j++) out[i * CHANNELS + j] *= (float)k->rise / RISE;
+    if (m) for (int j = 0; j < CHANNELS; j++) k->tail[j] = out[(m - 1) * CHANNELS + j];
+    if (m < n) k->rise = 0;
+    for (u32 i = m; i < n; i++) for (int j = 0; j < CHANNELS; j++) { float v = k->tail[j] * .98f; out[i * CHANNELS + j] = k->tail[j] = v > 1e-5f || v < -1e-5f ? v : 0; }
+}
 static aaudio_data_callback_result_t feed(AAudioStream *s, void *x, void *out, int32_t n) {     /* on Android's sound thread: no guest code here */
     client *k = x; u64 have = __atomic_load_n(&k->written, __ATOMIC_ACQUIRE) - k->played; u32 m = have < (u64)n ? have : n, at = k->played % k->frames, first = m < k->frames - at ? m : k->frames - at;
-    memcpy(out, k->ring + at * FRAME, first * FRAME); memcpy((u8 *)out + first * FRAME, k->ring, (m - first) * FRAME); memset((u8 *)out + m * FRAME, 0, (n - m) * FRAME);
-    if (m < (u32)n && k->written) __atomic_fetch_add(&k->dry, 1, __ATOMIC_RELAXED);
+    memcpy(out, k->ring + at * FRAME, first * FRAME); memcpy((u8 *)out + first * FRAME, k->ring, (m - first) * FRAME); if (k->written && have < least) least = have;
+    soften(k, out, m, n); if (m < (u32)n && k->written) { __atomic_fetch_add(&k->dry, 1, __ATOMIC_RELAXED); all_dry++; }
+    int32_t late = AAudioStream_getXRunCount(s);
+    if (late > k->late) {                                       /* Android asked for this too late: give it one burst more, up to 40 ms */
+        all_late += late - k->late; k->late = late; int32_t more = AAudioStream_getBufferSizeInFrames(s) + AAudioStream_getFramesPerBurst(s);
+        if (more <= RATE / 25 && AAudioStream_setBufferSizeInFrames(s, more) > 0) k->room = more;
+    }
     for (u32 i = 0; i < m * CHANNELS; i += 7) { float v = ((float *)out)[i]; if (v < 0) v = -v; if (v > loudest) loudest = v; } calls++;
     __atomic_store_n(&k->played, k->played + m, __ATOMIC_RELEASE);
     for (k->since += n; k->since >= PERIOD; k->since -= PERIOD) if (k->event) event_set(k->event);
@@ -52,10 +75,10 @@ static int open_stream(client *k) {
     AAudioStreamBuilder_setDataCallback(b, feed, k); AAudioStreamBuilder_setErrorCallback(b, broken, k);
     aaudio_result_t e = AAudioStreamBuilder_openStream(b, &k->stream); AAudioStreamBuilder_delete(b);
     if (e) { fprintf(stderr, "sound: no output: %s\n", AAudio_convertResultToText(e)); k->stream = 0; return 0; }
-    int32_t burst = AAudioStream_getFramesPerBurst(k->stream); AAudioStream_setBufferSizeInFrames(k->stream, burst * 2 > PERIOD ? burst * 2 : PERIOD);
+    int32_t burst = AAudioStream_getFramesPerBurst(k->stream); int32_t room = burst * 2 > PERIOD ? burst * 2 : PERIOD; AAudioStream_setBufferSizeInFrames(k->stream, k->room > room ? k->room : room); k->late = 0;
     fprintf(stderr, "sound: output open, %d Hz, %d channels, %d frames at a time, library buffer %u frames\n", AAudioStream_getSampleRate(k->stream), AAudioStream_getChannelCount(k->stream), burst, k->frames); return 1;
 }
-static void *watch(void *x) { client *k = x; for (;;) { sleep(5); fprintf(stderr, "sound, last 5 s: %lu callbacks, loudest %.3f, ran dry %lu times\n", calls, loudest, k->dry); calls = k->dry = 0; loudest = 0; } }
+static void *watch(void *x) { (void)x; for (unsigned long was = 0;; was = all_dry) { sleep(5); fprintf(stderr, "sound, last 5 s: %lu callbacks, loudest %.3f, ran dry %lu times\n", calls, loudest, all_dry - was); calls = 0; loudest = 0; } }
 
 /* ---------------------------------------------------------------- the interfaces */
 static u64 *table(int n, const char *const *names) {
@@ -115,13 +138,22 @@ W(au_mix) { u16 *f = heap_new(40, 1); mix_format(f); *(u64 *)P(1) = (u64)f; RET(
 W(au_supported) { u16 *f = P(2); if (fits(f)) { if (P(3)) *(u64 *)P(3) = 0; RET(S_OK_); } fprintf(stderr, "sound: format %x with %u channels, %u Hz, %u bits is not offered\n", f[0], f[1], *(u32 *)(f + 2), f[7]); if (!P(3)) RET(UNSUPPORTED); u16 *o = heap_new(40, 1); mix_format(o); *(u64 *)P(3) = (u64)o; RET(1); }
 W(au_init) {
     client *k = P(0); u16 *f = P(5); u64 hns = A(3); if (!fits(f)) { fprintf(stderr, "sound: asked for format %x, %u channels, %u Hz, %u bits\n", f[0], f[1], *(u32 *)(f + 2), f[7]); RET(UNSUPPORTED); }
-    u32 n = (hns * RATE + 9999999) / 10000000; if (n < PERIOD * 3) n = PERIOD * 3; k->frames = n; k->ring = calloc(n, FRAME); k->scratch = calloc(n, FRAME);
+    u32 n = (hns * RATE + 9999999) / 10000000; if (n < PERIOD * 3) n = PERIOD * 3; k->frames = n; k->held = spare && n > spare + PERIOD * 3 ? spare : 0; k->rise = RISE; newest = k; k->ring = calloc(n, FRAME); k->scratch = calloc(n, FRAME);
     fprintf(stderr, "sound: library asks for mode %u, flags %x, %.1f ms\n", A32(1), A32(2), hns / 1e4); if (!open_stream(k)) RET(NO_DEVICE);
     if (getenv("SOUND_LOG")) { pthread_t t; pthread_create(&t, 0, watch, k); pthread_detach(t); } RET(S_OK_);
 }
 W(au_size) { *(u32 *)P(1) = ((client *)P(0))->frames; RET(S_OK_); } W(au_latency) { *(u64 *)P(1) = 100000; RET(S_OK_); }
 static u32 filled(client *k) { return k->written - __atomic_load_n(&k->played, __ATOMIC_ACQUIRE); }
-W(au_padding) { *(u32 *)P(1) = filled(P(0)); RET(S_OK_); }
+W(au_padding) {
+    client *k = P(0); unsigned long dry = k->dry; double now = clock_s(); u32 most = spare && k->frames > spare + PERIOD * 3 ? spare : 0;
+    if (dry != k->dry_seen) { k->dry_seen = dry; if (now - k->calm > .5 && k->held) { k->held = k->held > spare_step ? k->held - spare_step : 0; fprintf(stderr, "sound: ran dry, %u ms in reserve from now on\n", (k->frames - k->held) / 48); } k->calm = now; }
+    else if (k->held < most && now - k->calm > 120) { k->held += spare_step; if (k->held > most) k->held = most; k->calm = now; }
+    u32 n = filled(k) + k->held; *(u32 *)P(1) = n < k->frames ? n : k->frames; RET(S_OK_);
+}
+/* For the performance log: gaps and late callbacks so far, the reserve aimed at and the least there was since the last question, in ms */
+void sound_state(unsigned long *dry, unsigned long *late, int *aim, int *lowest) {
+    client *k = newest; *dry = all_dry; *late = all_late; *aim = k ? (k->frames - k->held) / 48 : 0; u32 l = __atomic_exchange_n(&least, ~0u, __ATOMIC_RELAXED); *lowest = l == ~0u ? -1 : l / 48;
+}
 W(au_period) { if (P(1)) *(u64 *)P(1) = 100000; if (P(2)) *(u64 *)P(2) = 30000; RET(S_OK_); }
 W(au_start) { client *k = P(0); pthread_mutex_lock(&k->lock); int e = k->stream ? AAudioStream_requestStart(k->stream) : -1; k->running = !e; pthread_mutex_unlock(&k->lock); fprintf(stderr, "sound: start: %d\n", e); RET(e ? NOT_INIT : S_OK_); }
 W(au_stop) { client *k = P(0); pthread_mutex_lock(&k->lock); if (k->stream) AAudioStream_requestPause(k->stream); k->running = 0; pthread_mutex_unlock(&k->lock); RET(S_OK_); }
@@ -145,7 +177,7 @@ W(au_put) {
 enum { WORKERS = 2, ASKED = 256 };
 static struct { u64 worker; u32 type; } asked[ASKED]; static u32 asked_in, asked_out; static sem_t asked_n; static pthread_mutex_t asked_lock = PTHREAD_MUTEX_INITIALIZER;
 static u64 sound_worker(void *x) {
-    pthread_setname_np(pthread_self(), "SoundWorker"); setpriority(PRIO_PROCESS, gettid(), -4);       /* like the library's own thread */
+    pthread_setname_np(pthread_self(), "SoundWorker"); setpriority(PRIO_PROCESS, gettid(), -16);      /* Android's priority for sound, like the library's own thread */
     for (;;) {
         while (sem_wait(&asked_n)) {}
         pthread_mutex_lock(&asked_lock); u64 w = asked[asked_out % ASKED].worker; u32 type = asked[asked_out % ASKED].type; asked_out++; pthread_mutex_unlock(&asked_lock);

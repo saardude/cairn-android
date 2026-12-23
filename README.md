@@ -4,6 +4,8 @@
 
 An unofficial native Android port of [Cairn](https://store.steampowered.com/app/1588550/), made for the AYN Thor. Recomp built by **[Saardude](https://github.com/saardude)**.
 
+[![Available on Recompa](https://recompa.app/badge-en.svg)](https://recompa.app/port/cairn-for-android/)
+
 **You need your own copy of the game.** The app contains no game files. It takes the Windows version you bought on Steam and turns it into one that runs on your handheld, on the handheld itself. There is no emulation of Windows or of a PC processor while you play.
 
 ![The launcher](docs/launcher.png)
@@ -11,6 +13,7 @@ An unofficial native Android port of [Cairn](https://store.steampowered.com/app/
 ## What works
 - The game with sound, controller and vibration, saving and loading. It has been played through the opening and the first climbs outside, not to the end
 - **Second screen** on the AYN Thor: condition, bag, route and camp on the lower screen. It can be turned off
+- **Three picture modes**: Smooth+ (the default, made for smooth movement), Smooth and Original
 - Settings for picture size, detail, frame rate limit and vibration
 - Automatic copies of your saves
 
@@ -42,8 +45,14 @@ On the AYN Thor, the lower screen shows what Aava carries while the upper one sh
 
 [The setup guide](docs/SETUP.md) has every step and what to do when something goes wrong.
 
+## Update
+Install the new APK over the old one, open the launcher and press **Update**. From 0.1 to 0.2 this takes less than a minute on the Thor Pro. Don't uninstall the old version first: Android deletes your saves with it. If you installed with [Recompa](https://recompa.app/port/cairn-for-android/), it shows new versions by itself.
+
+[What changed in each version](CHANGELOG.md)
+
 ## Good to know
-- At 1280 x 720 on Low, expect about 32 to 36 fps in demanding places on the Thor Pro.
+- At 1280 x 720 on Low with Smooth+, expect about 33 to 43 fps in demanding places on the Thor Pro.
+- Android may close the game soon after you go to the home screen. Save first.
 - The first half minute after loading a save can stutter.
 - Saves stay on the device. There is no Steam Cloud.
 - Not tested yet: a game folder on an SD card, putting back a save from the launcher, stopping and resuming setup, changing settings from the launcher, and some actions on the second screen.

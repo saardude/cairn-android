@@ -97,7 +97,7 @@ public class LauncherActivity extends Activity {
         if (Convert.running) { say("Setup is still running.", SOFT); add("See how far it is", ACCENT, () -> show(1)); return; }
         if (!access()) { say("Android no longer lets this app read your Cairn folder.", WARN); add("Go to setup", ACCENT, () -> show(1)); return; }
         if (Game.folder(this) == null || !Game.isCairn(Game.folder(this))) { say("Your Cairn folder can't be found:\n" + Game.folder(this) + "\nIs the SD card in? If you moved the folder, choose it again.", WARN); add("Go to setup", ACCENT, () -> show(1)); return; }
-        if (Game.outdated(this)) say("This version of the launcher has a newer game build. You can keep playing; run setup again when it suits you.", GOOD);
+        if (Game.outdated(this)) { say("An update for the game is ready. It usually takes less than a minute and leaves your saves alone.", GOOD); add("Update", BUTTON, this::convert); }
         Button b = add("Play", ACCENT, this::start); b.setTextSize(26); b.setPadding(px(64), px(14), px(64), px(14)); b.requestFocus();
         say("The first half minute after loading a save can stutter.", SOFT);
     }
@@ -161,13 +161,16 @@ public class LauncherActivity extends Activity {
         say("Changes apply the next time you start Cairn. Picture size, detail and vibration are also in the game's own menu.", SOFT);
         choice("Picture size", "1280 x 720 is what this port is tuned for.", new String[] { "1280 x 720", "1600 x 900", "1920 x 1080" }, Arrays.asList(SIZES).indexOf(size), i -> { p.edit().putString(Game.SIZE, SIZES[i]).apply(); String[] wh = SIZES[i].split("x"); put("resolutionWidth", wh[0], "resolutionHeight", wh[1]); });
         choice("Detail", null, new String[] { "Low", "Medium", "High" }, made ? Game.get(this, "quality", 0) : p.getInt(Game.QUALITY, 0), i -> { p.edit().putInt(Game.QUALITY, i).apply(); put("quality", "" + i); });
+        choice("Picture", "Smooth+ is recommended: the smoothest to play, with the grass, trees and black outlines, and the 3D picture at 90%. Smooth is drawn at full size, with less grass and no outlines. Original is the game's own picture. Walls keep their full detail in all three. The second screen changes it while you play.", new String[] { "Original", "Smooth", "Smooth+" }, p.getInt(Game.PICTURE, Game.SMOOTH_PLUS), i -> p.edit().putInt(Game.PICTURE, i).apply());
         choice("Frame rate limit", "A lower limit saves battery and heat.", new String[] { "60", "50", "40", "30" }, index(LIMITS, p.getInt(Game.FPS, 60)), i -> p.edit().putInt(Game.FPS, LIMITS[i]).apply());
         if (made) choice("Vibration", null, new String[] { "Off", "Half", "Full" }, index(SHAKE, Game.get(this, "vibrationIntensity", 100)), i -> put("vibrationIntensity", "" + SHAKE[i]));
+        String[] yes = { "On", "Off" };
         if (second()) {
-            String[] yes = { "On", "Off" };
             choice("Second screen", "Shows your condition, bag, route and camp on the lower screen.", yes, p.getBoolean("second_screen", true) ? 0 : 1, i -> p.edit().putBoolean("second_screen", i == 0).apply());
             choice("Clear upper screen", "Hides the bars on the upper screen that the lower one already shows.", yes, p.getBoolean("second_screen_clean", false) ? 0 : 1, i -> p.edit().putBoolean("second_screen_clean", i == 0).apply());
         }
+        choice("Performance log", "For reporting a problem. Writes frame times, load and temperature to a file on this device. Nothing is sent anywhere.", yes, p.getBoolean(Game.LOG, false) ? 0 : 1, i -> p.edit().putBoolean(Game.LOG, i == 0).apply());
+        add("Copy the log to Documents/Cairn log", BUTTON, () -> { try { new AlertDialog.Builder(this).setTitle("Copied").setMessage(Game.report(this).getPath()).setPositiveButton("OK", null).show(); } catch (Exception e) { trouble(e); } });
     }
 
     // ---- saves
