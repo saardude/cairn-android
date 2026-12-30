@@ -25,10 +25,27 @@ static void nearest(cpu *c) {
     if (!p_faster) { nearest_was(c); return; }
     while (job_range(ranges, job, &from, &to) & 1) for (int i = from; i < to; i++) if (j->in_use[i]) j->out[i] = nearest_one(j, i);
 }
+/* Billboard: 200 pictures that turn towards the camera, each of them for every camera of every frame, seen or not: 5.6 % of the main thread. One that no camera saw
+ * in the last frame is now turned in every fourth frame only. Those that keep a place on the screen, or switch themselves off after a while, stay as they are. */
+enum { TURN = 0x3387e00, TURN_BACK = 0x3387ec0, TINT = 0x3387cd0 };
+static void (*turn_was)(cpu *), (*turn_back_was)(cpu *), (*tint_was)(cpu *); static uint8_t (*seen_native)(uint64_t); static int (*frame_native)(void);
+static int board_idle(uint64_t b) {
+    if (!p_faster || !b || *(uint8_t *)(b + 0x54)) return 0;
+    uint64_t r = *(uint64_t *)(b + 0xc0), n = r ? *(uint64_t *)(r + 0x10) : 0; if (!n) return 0;
+    return ((unsigned)frame_native() + (unsigned)(b >> 5)) % 4 && !seen_native(n);
+}
+static void turn(cpu *c) { if (board_idle(c->r[1])) { c->r[4] += 8; return; } turn_was(c); }
+static void turn_back(cpu *c) { uint64_t b = c->r[1]; if (p_faster && b && !*(uint8_t *)(b + 0x54)) { c->r[4] += 8; return; } turn_back_was(c); }
+static void tint(cpu *c) { uint64_t b = c->r[1]; if (b && !(*(float *)(b + 0x8c) > 0) && board_idle(b)) { c->r[4] += 8; return; } tint_was(c); }
+static void boards_start(void) {
+    if (getenv("CAIRN_FASTER") && !atoi(getenv("CAIRN_FASTER"))) return;
+    seen_native = native_named("UnityEngine.Renderer::get_isVisible_Injected"); frame_native = native_named("UnityEngine.Time::get_frameCount"); if (!seen_native || !frame_native) { fprintf(stderr, "billboards: off\n"); return; }
+    turn_was = host_replace(TURN, turn); turn_back_was = host_replace(TURN_BACK, turn_back); tint_was = host_replace(TINT, tint); fprintf(stderr, "billboards: %s\n", turn_was && turn_back_was && tint_was ? "on" : "no such function");
+}
 static void faster_start(void) {
     job_range = native_named("Unity.Jobs.LowLevel.Unsafe.JobsUtility::GetWorkStealingRange"); if (!job_range || getenv("CAIRN_FASTER") && !atoi(getenv("CAIRN_FASTER"))) { fprintf(stderr, "faster: off\n"); return; }
     nearest_was = host_replace(NEAREST, nearest); fprintf(stderr, "faster: %s\n", nearest_was ? "on" : "no such function");
 }
 static void faster_tick(void) {
-    static int first; if (!first) first = 1, faster_start();
+    static int first; if (!first) first = 1, faster_start(), boards_start();
 }
