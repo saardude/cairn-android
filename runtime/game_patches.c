@@ -75,8 +75,9 @@ void orig_f_4b5b670(cpu *restrict c);
 volatile int host_seldom; volatile unsigned host_frame;         /* used by cheaper.h */
 #include "picture.h"
 #include "faster.h"
+#include "keep_code.h"
 __attribute__((weak)) void companion_tick(void) {}               /* companion_android.c: the second screen */
-void f_4b5b670(cpu *restrict c) { int kind = c->r[1]; convert_events((void *)c->r[2]); orig_f_4b5b670(c); if (kind == 1) { host_frame++; faster_tick(); picture_tick(); companion_tick(); } }      /* 1: once per frame */
+void f_4b5b670(cpu *restrict c) { int kind = c->r[1]; convert_events((void *)c->r[2]); orig_f_4b5b670(c); if (kind == 1) { host_frame++; keep_code_tick(); faster_tick(); picture_tick(); companion_tick(); } }      /* 1: once per frame */
 
 /* NativeInputSystem.NotifyDeviceDiscovered(deviceId, deviceDescriptor): the string was made for this call, so it is changed in place */
 void orig_f_4b5b710(cpu *restrict c);
