@@ -13,7 +13,7 @@
     <!-- extractNativeLibs: Android starts programs (the compiler, Python) only from the folder where it unpacked the app's own libraries -->
     <application android:name=".App" android:appComponentFactory="org.cairnport.launcher.App$Factory" android:label="@string/app_name" android:icon="@mipmap/icon" android:extractNativeLibs="true"
         android:hasCode="true" android:isGame="true" android:largeHeap="true" android:allowNativeHeapPointerTagging="false" android:allowBackup="false">
-        <activity android:name=".LauncherActivity" android:exported="true" android:launchMode="singleTask" android:screenOrientation="sensorLandscape" android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen"
+        <activity android:name=".LauncherActivity" android:exported="true" android:launchMode="singleTop" android:screenOrientation="sensorLandscape" android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen"
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
         </activity>
